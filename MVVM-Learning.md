@@ -6,6 +6,8 @@ ViewModel 是一种用来存储和管理UI相关数据的类。
 
 ViewModel保存与屏幕关联的所有数据，并创建getter封装数据。
 
+不要让 ViewModel（MVVM架构） 和 Presenter（MVP架构） 接触到 Android 框架中的类，避免在 ViewModel 中持有 View 的引用，降低内存泄漏的风险。
+
 UI Controller（Activity/Fragment）在发生UI交互时显示、更新数据。
 
 因为ViewModel的生命周期超过了UI Controller（例：多次旋转屏幕时创建了多个Activity实例，但只有一个ViewModel实例），所以ViewModel中不应保留对Activity、Fragment、Context及View的引用。
@@ -14,7 +16,7 @@ UI Controller（Activity/Fragment）在发生UI交互时显示、更新数据。
 
 * 添加LiveData和ViewModel依赖
 
-module\build.gradle
+app/build.gradle
 
 ```xml
 dependencies {
@@ -101,6 +103,10 @@ LiveData仅在数据发生更改时才发送更新，并且仅发送给活跃观
 
 
 
+LiveData解决了android开发者需要去手动处理生命周期的痛点。
+
+
+
 ViewModel只能向观察者公开不可变的LiveData对象（例：MutableLiveData），需要通过MutableLiveData公开的setValue(T)和postValue(T)更新数据。
 
 
@@ -111,6 +117,8 @@ observe() 方法将传递 Fragment（它是 LifecycleOwner 的实例）作为第
 * 销毁 Lifecycle 对象后，会自动移除观察者。
 
 
+
+使用包装类或者另一个 LiveData 来暴露数据的状态信息
 
 使用LiveData
 
@@ -147,5 +155,9 @@ Transformations.map(liveData, new Function<Integer, String>() {
 
 
 
+为了有效的保存和恢复 UI 状态，使用 onSaveInstanceState() 和 ViewModel 组合。
 
+
+
+ViewBinding
 
