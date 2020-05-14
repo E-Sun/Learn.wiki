@@ -501,6 +501,8 @@ public class SsmApplication {
 }
 ```
 
+注：Spring Boot Maven 插件在项目中检索`public static void main()`并标记为启动类。
+
 
 
 ### 创建控制器实现WEB 功能
@@ -525,6 +527,11 @@ public class PersonController {
         // "/persons"表示接口名称，接口测试工具（例：Postman）发起Get 请求http://localhost:8080/person/persons
         return personService.list();
     }
+    
+    @GetMapping(value = "/person")
+    public Person getPersonByName(@RequestParam(value = "name", defaultValue = "Tom") String name) {
+        return personService.getPersonByName(name);
+    }
 }
 ```
 
@@ -532,7 +539,9 @@ public class PersonController {
 
 ### 访问WEB
 
-命令行执行`curl localhost:8080/person/persons`
+* 命令行执行`curl localhost:8080/person/persons`
+* 浏览器访问http://localhost:8080/person/persons
+* Postman 发送GET 请求`localhost:8080/person/persons`
 
 
 
@@ -564,6 +573,8 @@ public class SsmApplicationTests {
 }
 ```
 
+注：MockMvc 和Spring Test 冲突，不能同时使用。
+
 
 
 ## 启动SpringBoot 应用
@@ -578,7 +589,7 @@ public class SsmApplicationTests {
 
 * 打开命令行窗口（开始>运行>cmd）
 * 进入应用的根目录
-* 执行命令mvn spring-boot:run
+* 执行命令`mvn spring-boot:run`或`.\mvnw spring-boot:run`
 
 
 
@@ -1116,7 +1127,7 @@ class Test {
 
 * 编译项目生成jar
 
-  命令行进入项目目录，运行命令mvn clean package，在项目target目录下生成xx.jar文件。
+  命令行进入项目目录，运行命令`mvn clean package`，在项目target目录下生成xx.jar文件。
 
 
 
@@ -1125,7 +1136,7 @@ class Test {
 * File -> Project Structure -> Project Settings -> Artifacts
 * 点击"+"，选择jar -> From modules with dependencies
 * Module选择主模块，Main Class选择XXApplication，JAR files from libraries选择extract to the target JAR，点击OK保存配置。
-* Build -> Build Artifacts -> xx:jar -> Build，IDEA将在"项目\ out\artifacts"目录下生成xx.jar文件
+* Build -> Build Artifacts -> xx:jar -> Build，IDEA将在"项目\out\artifacts"目录下生成xx.jar文件
 
 
 
@@ -1134,4 +1145,17 @@ class Test {
 ```
 java -jar xxx.jar
 ```
+
+
+
+## Spring Data REST 后端数据存储
+
+* Pivotal GemFire
+* Spring Data JPA
+* Spring Data MongoDB
+* Spring Data Neo4j
+
+
+
+### Pivotal GemFire
 
