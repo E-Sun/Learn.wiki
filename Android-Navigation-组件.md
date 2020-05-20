@@ -30,13 +30,46 @@ https://developer.android.google.cn/guide/navigation?hl=zh-cn
 
 
 
-## 导航组件组成
+## 导航组件
+
+导航图、导航宿主、NavController
+
+
 
 ### 导航图（navigation）
 
 * 一种资源文件，包含所有目的地和操作，使用`<navigation>`标签表示导航图。
-* 目的地（Direction）：应用中的不同内容区域。
-* 操作（Action）：目的地之间的逻辑连接，使用`<action>`标签表示操作。`全局操作`可以从应用中的任意位置转到特定的目的地。
+* 应用的顶级导航图从启动页的初始目的地开始。
+
+
+
+#### 目的地（Direction）
+
+应用中的不同内容区域。
+
+
+
+#### 操作（Action）
+
+* 目的地之间的逻辑连接，使用`<action>`标签表示操作。
+* 通过操作，可以在目的地之间添加动画过渡效果。
+* `全局操作`可以从应用中的任意位置转到特定的目的地。
+* `app:pupUpTo`属性指定Navigation 库在导航时从返回堆栈中移除指定ID 目的地（第一个进栈）之上的所有目的地，如果返回堆栈中没有指定ID 的目的地，则只添加指定ID 的目的地进栈。
+  * A > B > C，`popUpTo`A，此时返回堆栈中有2个A。
+  * A > B，`popUpTo`C，此时返回堆栈中有A、B、C。
+* `app:popUpToInclusive="true"`属性配合`app:pupUpTo`属性一起使用，表示移除指定ID 目的地之上的所有目的地时，同时移除指定ID 的目的地，保证导航完成时返回堆栈中只有一个指定ID 的目的地。
+  * A > B > C，`popUpTo`A，此时返回堆栈中只有新的A。
+  * A > B，`popUpTo`C，此时返回堆栈中有A、B、C。
+
+
+
+#### 嵌套导航图
+
+* 用于向导、登录流程或其他子流程。
+* 嵌套图表不许具有起始目的地标识。
+* 嵌套图表可以复用。
+* 嵌套图表之外的目的地无法直接访问嵌套图标内的任何目的地，只能访问嵌套图表。
+* 使用URI 进行导航，可以导航到所有导航图的任何目的地。
 
 
 
@@ -84,7 +117,14 @@ dependencies {
 ### 添加、编辑导航图
 
 * 在`Project`窗口中，右击`res`目录 > New > Android Resource File，在File name 输入导航图名称（例：navigation_main），`Resource type` 下拉列表选择Navigation，点击OK，Android Studio 会在res目录下新建navigation资源目录，目录中包含导航图资源文件（例：navigation_main.xml）。
-* 添加图标后，打开导航图（例：navigation_main.xml），在`Navigation Editor`中编辑导航图。
+* 添加图表后，打开导航图（例：navigation_main.xml），在`Navigation Editor`中编辑导航图。
+
+
+
+### 将目的地归入嵌套图表（可选）
+
+* 按住`Shift`键，点击要添加到嵌套图表中的目的地。
+* 右键 > Move To Nested Graph > New Graph
 
 
 
@@ -185,6 +225,8 @@ navigation_main.xml
 
 
 
+#### 创建操作
+
 navigation_main.xml
 
 ```xml
@@ -221,5 +263,214 @@ navigation_main.xml
 
 
 
+#### 创建全局操作
+
+* 右击目的地 > Add Action > Global
+* 切换到`Text` 模式，根据需求编辑操作相关参数、动画效果
+
+navigation_main.xml
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/navigation_main"
+    app:startDestination="@id/homeFragment">
+
+    ...
+    <action 
+        android:id="@+id/action_global_dstFragment" 
+        app:destination="@id/dstFragment" />
+</navigation>
+```
+
+
+
 ### 导航到目的地
 
+* 检索`NavController`。
+* 通过Safe Args 生成操作的类。
+* 调用`NavController`的`navigate()`某个重载，导航到目的地。
+  * `NavController.navigate(NavDirections)`
+  * `NavController.navigate(R.id.action_id)`
+
+
+
+#### 检索NavController
+
+Java
+
+```java
+// 通过当前Fragment 检索NavController
+NavHostFragment.findNavController(Fragment);
+// 通过NavHostFragment 的id 检索NavController
+Navigation.findNavController(Activity, @IdRes int viewId);
+// 通过NavHostFragment 对象检索NavController
+Navigation.findNavController(View);
+```
+
+
+
+Kotlin
+
+```kotlin
+// 通过当前Fragment 检索NavController
+Fragment.findNavController()
+// 通过NavHostFragment 的id 检索NavController
+Activity.findNavController(viewId: Int)
+// 通过NavHostFragment 对象检索NavController
+View.findNavController()
+```
+
+
+
+#### 通过Safe Args 生成操作类
+
+* 源目的地`SrcFragment`，接收目的地`DstFragment`。
+* 源目的地操作类`SrcFragmentDirections`，操作方法`actionSrcFragmentToDstFragment()`，可接收定义的参数，返回`NavDirections`对象。
+
+
+
+#### 导航到目的地
+
+```java
+NavDirections action = SrcFragmentDirections.actionSrcFragmentToDstFragment();
+// View 可以是触发导航操作的View 或NavHostFragment
+Navigation.findNavController(View).navigate(action);
+```
+
+
+
+#### 通过全局操作导航到目的地
+
+```java
+Navigation.findNavController(View).navigate(R.id.action_global_dstFragment);
+```
+
+
+
+#### 基于按钮操作导航到目的地
+
+```java
+button.setOnClickListener(Navigation.createNavigateOnClickListener(R.id.dstFragment, null));
+```
+
+
+
+#### 使用URI 导航到隐式深层链接目的地
+
+* 使用URI 进行导航时，返回堆栈不会重置。
+
+```java
+Uri deeplink = Uri.parse("android-app://androidx.navigation.app/profile");
+Navigation.findNavController(View).navigate(deeplink);
+```
+
+
+
+### 导航到嵌套图表
+
+navigation_main.xml
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<navigation>
+    <fragment
+        ... >
+        <action 
+            android:id="@+id/action_**fragment_to_navigation_nested"
+            app:destination="@id/navigation_nested" />
+    </fragment>
+    <navigation 
+        android:id="@+id/navigation_nested" 
+        app:startDestination="..." >
+        ...
+    </navigation>
+</navigation>
+```
+
+
+
+**Fragment.java
+
+```java
+// 传递根图连接到嵌套图表的操作的资源ID 作为操作参数
+Navigation.findNavController(View).navigate(R.id.action_**fragment_to_navigation_nested);
+```
+
+
+
+### 返回到上一个目的地
+
+* `NavController.popBackStack()`
+* `Navcontroller.navigateUp()`
+
+
+
+### 引用其他模块或库中的图表
+
+navigation_other.xml
+
+```xml
+<navigation
+    android:id="@+id/navigation_other">
+    
+    <fragment 
+        android:id="@+id/fragment_other"/>
+</navigation>
+```
+
+
+
+navigation_main.xml
+
+```xml
+<navigation>
+    
+    <include app:graph="@navigation/navigation_other" />
+    
+    <fragment>
+        <action
+            app:destination="@id/fragment_other"/>
+    </fragment>
+</navigation>
+```
+
+
+
+## Safe Args
+
+### 添加依赖
+
+project:build.gradle
+
+```
+buildscript {
+    repositories {
+        google()
+    }
+    dependencies {
+        def nav_version = "2.3.0-alpha01"
+        classpath "androidx.navigation:navigation-safe-args-gradle-plugin:$nav_version"
+    }
+}
+```
+
+
+
+app:build.gradle
+
+```
+/*Java 或Java、Kotlin 混合*/
+apply plugin: "androidx.navigation.safeargs"
+/*Kotlin*/
+apply plugin: "androidx.navigation.safeargs.kotlin"
+```
+
+
+
+### 生成操作类（自动）
+
+* 源目的地`SrcFragment`，接收目的地`DstFragment`。
+* 源目的地操作类`SrcFragmentDirections`，操作方法`actionSrcFragmentToDstFragment()`，可接收定义的参数，返回`NavDirections`对象。
