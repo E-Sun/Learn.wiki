@@ -83,6 +83,8 @@ https://developer.android.google.cn/guide/navigation?hl=zh-cn
 
 ### NavController
 
+* 处理导航行为
+
 
 
 ## 使用导航组件
@@ -132,7 +134,7 @@ dependencies {
 
 * `android:name`属性包含`NavHost`实现类名称。
 * `app:navGraph`属性将`NavHostFragment`与导航图关联。
-* `app:defaultNavHost="true"`属性指定当前`Fragment`为默认导航宿主，拦截系统返回按钮操作。
+* `app:defaultNavHost="true"`属性指定当前`Fragment`为默认导航宿主，拦截系统返回按钮操作，需要重写Activity 的`onSupportNavigateUp()`方法。
 
 
 
@@ -401,10 +403,35 @@ Navigation.findNavController(View).navigate(R.id.action_**fragment_to_navigation
 
 
 
-### 返回到上一个目的地
+### 接管back 键点击事件
 
-* `NavController.popBackStack()`
-* `Navcontroller.navigateUp()`
+MainActivity.java
+
+```java
+public class MainActivity extends AppCompatActivity {
+    
+    ...
+    
+    @Override
+    protected boolean onSupportNavigationUp() {
+        return Navigation.findNavController(this, R.id.nav_host_fragment).navigateUp();
+    }
+}
+```
+
+
+
+### 返回到目的地
+
+* `Navcontroller.navigateUp()`无参重载，默认返回到上一个目的地。
+* `NavController.navigateUp(int resId, boolean)`返回到指定ID 的目的地。
+
+
+
+### 返回到目的地
+
+* `NavController.popBackStack()`无参重载，默认返回到上一个目的地。
+* `NavController.popBackStack(int resId, boolean)`返回到指定ID 的目的地。
 
 
 
