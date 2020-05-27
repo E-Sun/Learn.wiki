@@ -65,7 +65,7 @@ https://developer.android.google.cn/guide/navigation?hl=zh-cn
 
 #### 嵌套导航图
 
-* 用于向导、登录流程或其他子流程。
+* 用于向导、登录流程或其他子流程，实现首次用户体验（FTUE，用户只会在首次启动应用时才会看到的特定流程）。
 * 嵌套图表不许具有起始目的地标识。
 * 嵌套图表可以复用。
 * 嵌套图表之外的目的地无法直接访问嵌套图标内的任何目的地，只能访问嵌套图表。
@@ -403,7 +403,7 @@ Navigation.findNavController(View).navigate(R.id.action_**fragment_to_navigation
 
 
 
-### 接管back 键点击事件
+### 接管向上键（左上角）点击事件
 
 MainActivity.java
 
@@ -421,17 +421,38 @@ public class MainActivity extends AppCompatActivity {
 
 
 
-### 返回到目的地
+### 返回到目的地（点击向上键）
 
 * `Navcontroller.navigateUp()`无参重载，默认返回到上一个目的地。
 * `NavController.navigateUp(int resId, boolean)`返回到指定ID 的目的地。
 
 
 
-### 返回到目的地
+### 返回到目的地（点击返回键）
 
 * `NavController.popBackStack()`无参重载，默认返回到上一个目的地。
 * `NavController.popBackStack(int resId, boolean)`返回到指定ID 的目的地。
+
+
+
+### Fragment 拦截返回键点击事件
+
+```java
+@Override
+public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+    final NavController navController = findNavController(view);
+
+    requireActivity()
+        .getOnBackPressedDispatcher()
+        .addCallback(getViewLifeCycleOwner(), new OnBackPressedCallback(true) {
+        @Override
+        public void handleOnBackPressed() {
+            navController.popBackStack();
+        }
+    });
+}
+
+```
 
 
 
