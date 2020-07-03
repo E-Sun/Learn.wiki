@@ -6,8 +6,6 @@ Netty 是由JBOSS 提供的一个开源的Java NIO 框架，Netty 提供异步�
 
 ## Netty VS Mina
 
-
-
 ### Netty 的优势
 
 * Netty 解决了Mina 将内核和一些特性紧密联系导致性能下降的问题。
@@ -20,7 +18,7 @@ Netty 是由JBOSS 提供的一个开源的Java NIO 框架，Netty 提供异步�
 
 ### 不同
 
-* 在处理UDP 时，Netty 将UDP 无连接的特性暴露出来；Mina 对UDP 进行了高层次的抽象，将UDP 当初“面向连接”的协议。
+* 在处理UDP 时，Netty 将UDP 无连接的特性暴露出来；Mina 对UDP 进行了高层次的抽象，将UDP 当成“面向连接”的协议。
 
 
 
@@ -38,22 +36,30 @@ pom.xml
 </dependency>
 ```
 
+`注：无法加载时，需替换Maven 国内镜像。`
+
 
 
 ### 服务端处理器
 
+* 继承`ChannelInboundHandlerAdapter`或`ChannelInboundHandler`。
+* 在`channelRead()`中处理客户端发来的消息（类型为ByteBuf）并在处理完毕后释放资源。
+* 在`exceptionCaught()`中处理异常，通常在netty 发生I/O 错误，或Handler 处理事件时抛出异常时回调。可以在其中记录异常日志，给客户端返回包含错误信息的响应消息，并关闭连接。
+
 ```java
-public class CustomNettyServerHandler extends ChannelInboundHandlerAdapter {
+public class NettyServerHandler extends ChannelInboundHandlerAdapter {
     
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
-        // 接收、处理消息
+        try {
+            // 处理消息
+        } finally {
+            ReferenceCountUtil.release(msg);
+        }
     }
     
     @Override
     public void exceptionCaught(ChannelhandlerContext ctx, Throwable cause) {
-        // 接收处理消息发生异常时的异常处理机制
-        // Close the connection when an exception is raised.
         cause.printStackTrace();
         // 常规业务中，发生异常时需要返回一个异常码给客户端后，再关闭连接。
         ctx.close();
@@ -63,10 +69,19 @@ public class CustomNettyServerHandler extends ChannelInboundHandlerAdapter {
 
 
 
-### 服务端逻辑处理类
+### 服务端
+
+* 使用ServerBootstrap 协助类来搭建服务端。
+* 在ServerBootstrap 中配置一个boss 线程组，负责接收客户端的连接，并将其注册到worker 线程组。
+* 在ServerBootstrap 中配置一个worker 线程组，处理数据通信。
+* 在ServerBootstrap 中指定NioServerSocketChannel 类，用于初始化新的Channel 去接收到达的客户端连接。
+* 在ServerBootstrap 中配置handler，用于处理新接收的Channel，并在Channel 的ChannelPipeline 中添加不同的handler 实现服务端应用逻辑（如：入站处理器、编码器、解码器等）。
+* 在ServerBootstrap 中对Channel 进行参数配置（如：服务端可连接队列数量、通道是否保持长连接等）。
+* 通过ServerBootstrap 绑定端口并启动服务器，当前操作为异步处理并返回一个ChannelFuture，同步操作需调用ChannelFuture 类的`sync()`。
+* 通过ChannelFuture 停止服务器，并停止boss 和worker 线程组。
 
 ```java
-public class CustomNettyServer {
+public class NettyServer {
     
     private int port;
     
@@ -107,14 +122,14 @@ public class CustomNettyServer {
 
 
 
-* ChannelHandlerContext.write() 和writeAndFlush() 方法返回ChannelFuture。ChannelFuture表示尚未发生的I / O操作。这意味着，由于Netty中的所有操作都是异步的，因此可能尚未执行任何请求的操作。立即调用ChannelFuture.close() 方法关闭ChannelFuture 可能导致请求的操作不执行。
-
-
-
 ### 客户端处理器
 
+* 继承`ChannelInboundHandlerAdapter`或`ChannelInboundHandler`。
+* 在`channelRead()`中处理客户端发来的消息（类型为ByteBuf）并在处理完毕后释放资源。短连接模式客户端可以在读取完消息内容后调用`ChannelHandlerContext.close()`主动关闭连接。
+* 在`exceptionCaught()`中处理异常，通常在netty 发生I/O 错误，或Handler 处理事件时抛出异常时回调。可以在其中记录异常日志，给客户端返回包含错误信息的响应消息，并关闭连接。
+
 ```java
-public class CustomNettyClientHandler extends ChannelInboundHandlerAdapter {
+public class NettyClientHandler extends ChannelInboundHandlerAdapter {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
@@ -138,10 +153,18 @@ public class CustomNettyClientHandler extends ChannelInboundHandlerAdapter {
 
 
 
-### 客户端逻辑处理类
+### 客户端
+
+* 使用Bootstrap 协助类来搭建客户端。
+* 在Bootstrap 中配置一个线程组，同时作为boss 线程组和worker 线程组，处理数据通信。
+* 在Bootstrap 中指定NioSocketChannel 类，用于创建客户端Channel。
+* 在Bootstrap 中配置handler，用于处理新创建的Channel，并在Channel 的ChannelPipeline 中添加不同的handler 实现客户端应用逻辑（如：入站处理器、编码器、解码器等）。
+* 在Bootstrap 中对Channel 进行参数配置（如：通道是否保持长连接等）。
+* 通过Bootstrap 连接服务器，当前操作为异步处理并返回一个ChannelFuture，同步操作需调用ChannelFuture 类的`sync()`。
+* 通过ChannelFuture 关闭与服务器的连接，并停止线程组。
 
 ```java
-public class CustomNettyClient {
+public class NettyClient {
 
     private static String host = "127.0.0.1";
     private static int port = 9090;
@@ -158,7 +181,7 @@ public class CustomNettyClient {
                         @Override
                         protected void initChannel(SocketChannel socketChannel) throws Exception {
                             socketChannel.pipeline()
-                                    .addLast(new CustomNettyClientHandler());
+                                    .addLast(new NettyClientHandler());
                         }
                     });
 
@@ -176,6 +199,27 @@ public class CustomNettyClient {
 
 
 
+## Channel 生命周期
+
+### 通过ChannelInboundHandlerAdapter 管理Channel 的生命周期
+
+* channelActive()，当连接建立后回调。
+* channelInactive()，当连接断开后回调。
+* channelRead()，当接收到客户端发来的消息时回调。
+* exceptionCaugth()，在netty 发生I/O 错误，或Handler 处理事件时抛出异常时回调。
+
+
+
+## ChannelHandlerContext
+
+* ChannelHandlerContext 能触发多种I/O 事件和操作，通过调用`write()`将数据写入缓存，再调用`flush()`将数据刷新到网络中，也可以直接调用`writeAndFlush()`同时完成写入缓存及推送操作。回声服务器在`write(Object)` 将数据返回时，netty 已经释放了消息所占用的资源，不需要再手动释放。
+
+* ChannelHandlerContext.write() 和writeAndFlush() 方法返回ChannelFuture。ChannelFuture表示尚未发生的I/O 操作。这意味着，由于Netty中的所有操作都是异步的，因此可能尚未执行任何请求的操作。立即调用ChannelFuture.close() 方法关闭ChannelFuture 可能导致请求的操作不执行。可以向ChannelFuture 注册监听器，在I/O 操作完成后执行关闭操作（netty 提供的`ChannelFutureListener.CLOSE`监听器实现了该操作）。
+
+* 可以通过`ChannelHandlerContext.alloc()`获取ByteBufAllocator（字节缓冲区分配器），用`ByteBufAllocator.buffer(int)`来分配一个新的缓冲区。
+
+  
+
 ## Spring Boot 整合Netty
 
 
@@ -184,23 +228,53 @@ public class CustomNettyClient {
 
 ### ByteBuf
 
-* ByteBuf 有两个指针，分别用于读取\写入操作，不需要手动调用java.nio.ByteBuffer.flip() 进行翻转。
-
-
-
-### Netty ByteBuf 与String 相互转换
+* ByteBuf 有两个指针，分别用于读取\写入操作，不需要像java.nio.ByteBuffer 一样手动调用flip() 切换读写模式。
 
 ```java
-// ByteBuf 转String
-ByteBuf buf = ...;
-String message = buf.toString(CharsetUtil.UTF_8);
+/**
+ * ByteBuf 工具类
+ */
+public class ByteBufUtils {
 
-// String 转ByteBuf
-String message = ...;
-ByteBuf buf = Unpooled.wrappedBuffer(message.getBytes(CharsetUtil.UTF_8));
+    private ByteBufUtils() {}
 
-// String 转ByteBuf
-String message = ...;
-ByteBuf buf = Unpooled.copiedBuffer(message, CharsetUtil.UTF_8);
+    private static final Charset CHARSET = CharsetUtil.UTF_8;
+
+    /**
+     * ByteBuf 转字符串
+     * @param buffer
+     * @return ByteBuf 为空或不可读时，返回null。
+     */
+    public static String byteBufToString(ByteBuf buffer) {
+        if (buffer == null || !buffer.isReadable()) {
+            return null;
+        }
+        return buffer.toString(CHARSET);
+    }
+
+    /**
+     * 字符串转ByteBuf
+     * @param msg
+     * @return 字符串为空时，返回null。
+     */
+    public static ByteBuf stringToByteBuf(String msg) {
+        if (msg == null) {
+            return null;
+        }
+        return Unpooled.copiedBuffer(msg, CHARSET);
+    }
+
+    /**
+     * ByteBuf 转Long
+     * @param buffer
+     * @return ByteBuf 为空或可读内容不足4个字节时，返回null。否则，将从ByteBuf 中读取4个字节的32位长整型数据并返回。
+     */
+    public static Long byteBufToLong(ByteBuf buffer) {
+        if (buffer == null || buffer.readableBytes() < 4) {
+            return null;
+        }
+        return buffer.readUnsignedInt();
+    }
+}
 ```
 
