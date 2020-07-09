@@ -212,13 +212,54 @@ public class NettyClient {
 
 ## ChannelHandlerContext
 
-* ChannelHandlerContext 能触发多种I/O 事件和操作，通过调用`write()`将数据写入缓存，再调用`flush()`将数据刷新到网络中，也可以直接调用`writeAndFlush()`同时完成写入缓存及推送操作。回声服务器在`write(Object)` 将数据返回时，netty 已经释放了消息所占用的资源，不需要再手动释放。
+* ChannelHandlerContext 能触发多种I/O 事件和操作，通过调用`write()`将数据写入缓存，再调用`flush()`将数据刷新到网络中，也可以直接调用`writeAndFlush()`同时完成写入缓存及推送操作。回声服务器在调用`write(Object)` 将数据返回时，netty 已经释放了消息所占用的资源，不需要再手动释放。
 
 * ChannelHandlerContext.write() 和writeAndFlush() 方法返回ChannelFuture。ChannelFuture表示尚未发生的I/O 操作。这意味着，由于Netty中的所有操作都是异步的，因此可能尚未执行任何请求的操作。立即调用ChannelFuture.close() 方法关闭ChannelFuture 可能导致请求的操作不执行。可以向ChannelFuture 注册监听器，在I/O 操作完成后执行关闭操作（netty 提供的`ChannelFutureListener.CLOSE`监听器实现了该操作）。
 
 * 可以通过`ChannelHandlerContext.alloc()`获取ByteBufAllocator（字节缓冲区分配器），用`ByteBufAllocator.buffer(int)`来分配一个新的缓冲区。
 
   
+
+## Netty 服务端群发消息
+
+```java
+public class NettyServerHandler extends ChannelInboundHandlerAdapter {
+    
+    private ChannelGroup channels = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
+    
+    @Override
+    public void channelRead(ChannelHandlerContext ctx, Object msg) {
+        channels.add(ctx.channel());
+        try {
+            // 处理消息
+        } finally {
+            ReferenceCountUtil.release(msg);
+        }
+    }
+    
+    @Override
+    public void channelInactive(ChannelHandlerContext ctx) {
+        channels.remove(ctx.channel());
+    }
+    
+    @Override
+    public void exceptionCaught(ChannelhandlerContext ctx, Throwable cause) {
+        cause.printStackTrace();
+        // 常规业务中，发生异常时需要返回一个异常码给客户端后，再关闭连接。
+        ctx.close();
+    }
+    
+    /**
+     * 群发消息
+     * @param msg
+     */
+    public void writeToAllChannels(Object msg) {
+        channels.writeAndFlush(msg);// 只能发送ByteBuf 类型数据。
+    }
+}
+```
+
+
 
 ## Spring Boot 整合Netty
 
