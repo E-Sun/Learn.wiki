@@ -1,3 +1,124 @@
+
+
+## 使用Mina 实现Socket 通信
+
+### 添加依赖
+
+pom.xml
+
+```xml
+<project>
+    <dependencies>
+        <!--Mina-->
+        <dependency>
+            <groupId>org.apache.mina</groupId>
+            <artifactId>mina-core</artifactId>
+            <version>2.1.3</version>
+        </dependency>
+    </dependencies>
+</project>
+```
+
+
+
+### Socket 客户端
+
+* 创建连接器，设置连接属性（可自定义编解码器工厂）
+* 建立连接（支持多路连接，需要自行管理每个连接的IoSession 对象）
+* 同步发送数据
+* 同步/异步接收数据
+* 断开连接（当前连接器可再次发起连接，且不限连接地址）
+* 释放连接器资源
+
+
+
+#### 编解码器工厂
+
+ByteArrayCodecFactory.java
+
+```java
+public class ByteArrayCodecFactory implements ProtocolCodecFactory {
+    
+    private ProtocolEncoder encoder;
+    private ProtocolDecoder decoder;
+    
+    public ByteArrayCodecFactory() {
+        encoder = new ByteArrayEncoder();
+        decoder = new ByteArrayDecoder();
+    }
+    
+    @Override
+    public ProtocolEncoder getEncoder(IoSession ioSession) {
+        return encoder;
+    }
+    
+    @Override
+    public ProtocolDecoder getDecoder(IoSession ioSession) {
+        return decoder;
+    }
+}
+```
+
+
+
+#### 编码器
+
+ByteArrayEncoder.java
+
+```java
+public class ByteArrayEncoder extends ProtocolEncoderAdapter {
+    
+    @Override
+    public void encode(IoSession ioSession, Object o, ProtocolencoderOutput output) {
+        if (o == null) {
+            return;
+        }
+        
+        byte[] data = (byte[]) o;// 格式为IoSession.write() 写出的数据格式
+        if (data.length == 0) {
+            return;
+        }
+        
+        // 将数据放入IoBuffer，通过ProtocolencoderOutput 发送到指定远程服务器
+        IoBuffer buffer = IoBuffer.allocate(data.length);
+        buffer.setAutoExpand(true);
+        buffer.put(data);
+        buffer.flip();
+        output.write(buffer);
+    }
+}
+```
+
+
+
+#### 解码器
+
+ByteArrayDecoder.java
+
+```java
+public class ByteArrayDecoder extends ProtocolDecoderAdapter {
+    
+    @Override
+    public boolean decode(IoSession ioSession, IoBuffer ioBuffer, ProtocolDecoderOutput output) throws Exception {
+        // 通过IoBuffer.remaining() 获取可读数据的长度，如果可读长度未达到协议定义的消息长度（断包），返回false，等待下一次数据到来。
+        // 如果协议的消息长度是可变长度，通过IoSession.mark()标记当前position，然后进行读取解析。如果解析数据不完整，可以再通过IoSession.reset()恢复position，返回false，等待下一次数据到来。
+        int length = ...;
+        byte[] data = new byte[length];
+        ioBuffer.get(data);
+        output.write(data);// 将数据发送到IoHandler的messageReceived()中或者释放ReadFuture的同步方法awaitUninterruptibly()。
+        // 如果还有未读数据（粘包），返回true，会再次调用当前方法，对未读数据进行解码。
+        return ioBuffer.remaining() > 0;
+    }
+}
+```
+
+
+
+#### 同步Socket 客户端
+
+SocketClient.java
+
+```java
 public class SocketClient {
     
     private IoConnector connector;
@@ -108,3 +229,134 @@ public class SocketClient {
         }
     }
 }
+```
+
+
+
+#### 异步Socket 客户端
+
+SocketClient.java
+
+```java
+public class SocketClient extends IoHandlerAdapter {
+    
+    private IoConnector connector;
+    private IoSession ioSession;
+    
+    private final long CONNECT_TIMEOUT_MILLIS = 500;// 连接超时时间
+    private final long WRITE_TIMEOUT_MILLIS = 500;// 发送数据超时时间
+    
+    public SocketClient() {
+        initConnector();
+    }
+       
+    public void destroy() {
+        if (connector == null) {
+            return;
+        }
+        disposeConnector();
+    }
+    
+    private void initConnector() {
+        connector = new NioSocketConnector();
+        connector.setConnectTimeoutMillis(CONNECT_TIMEOUT_MILLIS)；// 设置连接超时时间
+        connector.getFilterChain().addLast("logger", new LoggingFilter());// 添加日志过滤器
+        connector.getFilterChain().addLast("codec", new ByteArrayCodecFactory());// 设置自定义编解码器工厂（在工厂类中设置自定义编解码器）
+        connector.setHandler(this);// 设置处理器，异步接收数据。
+    }
+    
+    private void disposeConnector() {
+        if (connector != null) {
+            connector.dispose();
+            connector = null;
+        }
+    }
+    
+    public boolean connect(String ip, int port) throws Exception {
+        if (connector == null) {
+            throw new Exception("客户端已销毁，无法建立连接。");
+        }
+        
+        // 支持多路连接，此处不做限制。
+        
+        // 参数校验
+        if (StringUtils.isEmpty(ip) || port <= 0) {
+            return false;
+        }
+        
+        try {
+            ConnectFuture future = connector.connect(new InetSocketAddress(ip, port));// 向指定IP、端口的远程主机发起连接请求
+            future.awaitUninterruptibly();// 同步等待连接建立，连接超时将会在获取会话对象时抛出异常。
+            ioSession = future.getSession();// 连接建立后返回会话对象IoSession，通过IoSession 跟服务端进行数据交互。
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+        
+        return true;
+    }
+    
+    public void disconnect() throws Exception {
+        if (connector == null) {
+            throw new Exception("客户端已销毁，无法断开连接。");
+        }
+        
+        if (ioSession != null) {
+            ioSession.closeNow();
+            ioSession = null;
+        }
+    }
+    
+    public boolean write(byte[] data) throws Exception {
+        if (connector == null) {
+            throw new Exception("客户端已销毁，无法发送数据。");
+        }
+        
+        if (ioSession == null || !ioSession.isConnected()) {
+            throw new Exception("无效的Socket会话，无法发送数据。");
+        }
+        
+        // 校验参数
+        if (data == null || data.length == 0) {
+            return false;
+        }
+        
+        WriteFuture future = ioSession.write(data);// 直接写出数据，由编码器进行编码，放入IoBuffer 发送。
+        return future.awaitUninterruptibly(WRITE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);// 同步等待发送数据结果，发送数据超时将会返回false。
+    }
+    
+    @Override
+    public void messageReceived(IoSession session, Object message) {
+        byte[] data = (byte[]) message;// 已经过解码器解码，从IoBuffer 中读取数据后返回。
+    }
+    
+    @Override
+    public void exceptionCaught(IoSession session, Throwable cause) {
+        cause.printStackTrace();
+        
+        // 连接、通讯发生异常时，主动断开连接（可以先发送业务错误码）。
+        try {
+            disconnect();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+
+
+## 通过CumulativeProtocolDecoder 处理断包粘包问题
+
+CumulativeProtocolDecoder
+
+* 累积性协议解码器
+* 用于处理粘包、断包问题
+* 还可以用于实现同步Socket 客户端短连接模式下多次读取数据的功能
+
+doDecode()
+
+* 返回true 时，如果未从内部IoBuffer 缓冲区读取了数据，会抛出非法的状态异常。
+* 返回true 时，如果已经从内部IoBuffer 缓冲区读取了数据，CumulativeProtocolDecoder 会检查缓冲区内是否还有未读数据。如果有，就继续调用doDecode()。否则就停止对doDecode()的调用，直到有新的数据被缓冲进来。
+* 返回false 时，CumulativeProtocolDecoder 会停止对doDecode()的调用，并检查缓冲区内是否还有未读数据。如果有，就将含有剩余数据的IoBuffer 缓冲区保存到IoSession 中，等下一次数据到来时可以从IoSession 中提取合并。否则就清空IoBuffer 缓冲区。
+
