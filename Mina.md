@@ -105,6 +105,9 @@ public class ByteArrayDecoder extends ProtocolDecoderAdapter {
         int length = ...;
         byte[] data = new byte[length];
         ioBuffer.get(data);
+        
+        // 可以对数据进行其他校验
+        
         output.write(data);// 将数据发送到IoHandler的messageReceived()中或者释放ReadFuture的同步方法awaitUninterruptibly()。
         // 如果还有未读数据（粘包），返回true，会再次调用当前方法，对未读数据进行解码。
         return ioBuffer.remaining() > 0;
@@ -359,4 +362,30 @@ doDecode()
 * 返回true 时，如果未从内部IoBuffer 缓冲区读取了数据，会抛出非法的状态异常。
 * 返回true 时，如果已经从内部IoBuffer 缓冲区读取了数据，CumulativeProtocolDecoder 会检查缓冲区内是否还有未读数据。如果有，就继续调用doDecode()。否则就停止对doDecode()的调用，直到有新的数据被缓冲进来。
 * 返回false 时，CumulativeProtocolDecoder 会停止对doDecode()的调用，并检查缓冲区内是否还有未读数据。如果有，就将含有剩余数据的IoBuffer 缓冲区保存到IoSession 中，等下一次数据到来时可以从IoSession 中提取合并。否则就清空IoBuffer 缓冲区。
+
+
+
+ByteArrayDecoder.java
+
+```java
+public class ByteArrayDecoder extends CumulativeProtocolDecoder {
+    
+    @Override
+    public boolean decode(IoSession ioSession, IoBuffer ioBuffer, ProtocolDecoderOutput output) throws Exception {
+        // 通过IoBuffer.remaining() 获取可读数据的长度，如果可读长度未达到协议定义的消息长度（断包），返回false，等待下一次数据到来。
+        // 如果协议的消息长度是可变长度，通过IoSession.mark()标记当前position，然后进行读取解析。如果解析数据不完整，可以再通过IoSession.reset()恢复position，返回false，等待下一次数据到来。
+        int length = ...;
+        byte[] data = new byte[length];
+        ioBuffer.get(data);
+        
+        // 可以对数据进行其他校验
+        
+        output.write(data);// 将数据发送到IoHandler的messageReceived()中或者释放ReadFuture的同步方法awaitUninterruptibly()。
+        // 如果还有未读数据（粘包），返回true，会再次调用当前方法，对未读数据进行解码。
+        return ioBuffer.remaining() > 0;
+    }
+}
+```
+
+
 
