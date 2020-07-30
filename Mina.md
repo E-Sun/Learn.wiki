@@ -28,7 +28,18 @@ Mina 服务器体系结构：
 
 
 
+Session：
 
+* Session 关闭后会被移除，所以IoSession.closed() 返回的结果不可靠。
+
+
+
+## IoService
+
+* IoService 提供基本的I/O 服务，处理与应用程序以及与远端的所有交互，发送和接收消息，管理会话，连接等。
+* IoAcceptor 为IoService 的服务端实现类，IoConnector 为IoService 的客户端实现类。
+
+![IoService 思维导图](https://mina.apache.org/assets/img/mina/IoService_mindmap.png)
 
 
 
@@ -141,6 +152,8 @@ public class ByteArrayDecoder extends ProtocolDecoderAdapter {
 ### Socket 服务端
 
 * 创建用于监听传入连接的对象
+  * NioSocketAcceptor 为监听传入TCP 连接的对象
+  * NioDatagramAcceptor 为监听传入UDP 连接的对象
 * 添加过滤器（日志过滤器、编解码过滤器等）
 * 定义并设置处理程序（实现IoHandler），处理来自客户端的所有传入请求
 * 绑定到指定端口并开始处理远程客户端
@@ -154,13 +167,14 @@ public class SocketServer extends IoHandlerAdapter {
     
     private final int PORT = ...;
     
-    private IoAcceptor acceptor;
+    private NioSocketAcceptor acceptor;
     
     public SocketServer() {
         try {
             acceptor = new NioSocketAcceptor();
             acceptor.getFilterChain().addLast("logger", new LoggingFilter());
             acceptor.getFilterChain().addLast("codec", new ProtocolCodecFilter(new ByteArrayCodecFactory()));// 设置自定义编解码器工厂（在工厂类中设置自定义编解码器）
+            acceptor.getSessionConfig().setReuseAddress(true);// 复用地址，解决未正常停止服务器时再次连接报地址已占用问题。
             acceptor.setHandler(this);
             acceptor.bind(new InetSocketAddress(PORT));
         } catch (IOException e) {
@@ -206,6 +220,8 @@ public class SocketServer extends IoHandlerAdapter {
 ### Socket 客户端
 
 * 创建连接器，设置连接属性（可自定义编解码器工厂）
+  * NioSocketConnector 为TCP 连接器实现类
+  * NioDatagramConnector 为UDP 连接器实现类
 * 建立连接（支持多路连接，需要自行管理每个连接的IoSession 对象）
 * 同步发送数据
 * 同步/异步接收数据
@@ -456,7 +472,7 @@ CumulativeProtocolDecoder
 
 doDecode()
 
-* 返回true 时，如果未从内部IoBuffer 缓冲区读取了数据，会抛出非法的状态异常。
+* 返回true 时，如果未从内部IoBuffer 缓冲区读取数据，会抛出非法的状态异常。
 * 返回true 时，如果已经从内部IoBuffer 缓冲区读取了数据，CumulativeProtocolDecoder 会检查缓冲区内是否还有未读数据。如果有，就继续调用doDecode()。否则就停止对doDecode()的调用，直到有新的数据被缓冲进来。
 * 返回false 时，CumulativeProtocolDecoder 会停止对doDecode()的调用，并检查缓冲区内是否还有未读数据。如果有，就将含有剩余数据的IoBuffer 缓冲区保存到IoSession 中，等下一次数据到来时可以从IoSession 中提取合并。否则就清空IoBuffer 缓冲区。
 
