@@ -53,27 +53,7 @@ pom.xml
 
 
 
-### Socket 服务端
-
-* 创建用于监听传入连接的对象
-* 添加过滤器（日志过滤器、编解码过滤器等）
-* 定义并设置处理程序（实现IoHandler），处理来自客户端的所有传入请求
-* 绑定到指定端口并开始处理远程客户端
-
-
-
-### Socket 客户端
-
-* 创建连接器，设置连接属性（可自定义编解码器工厂）
-* 建立连接（支持多路连接，需要自行管理每个连接的IoSession 对象）
-* 同步发送数据
-* 同步/异步接收数据
-* 断开连接（当前连接器可再次发起连接，且不限连接地址）
-* 释放连接器资源
-
-
-
-#### 编解码器工厂
+### 编解码器工厂
 
 ByteArrayCodecFactory.java
 
@@ -102,7 +82,7 @@ public class ByteArrayCodecFactory implements ProtocolCodecFactory {
 
 
 
-#### 编码器
+### 编码器
 
 ByteArrayEncoder.java
 
@@ -132,7 +112,7 @@ public class ByteArrayEncoder extends ProtocolEncoderAdapter {
 
 
 
-#### 解码器
+### 解码器
 
 ByteArrayDecoder.java
 
@@ -155,6 +135,82 @@ public class ByteArrayDecoder extends ProtocolDecoderAdapter {
     }
 }
 ```
+
+
+
+### Socket 服务端
+
+* 创建用于监听传入连接的对象
+* 添加过滤器（日志过滤器、编解码过滤器等）
+* 定义并设置处理程序（实现IoHandler），处理来自客户端的所有传入请求
+* 绑定到指定端口并开始处理远程客户端
+
+
+
+SocketServer.java
+
+```java
+public class SocketServer extends IoHandlerAdapter {
+    
+    private final int PORT = ...;
+    
+    private IoAcceptor acceptor;
+    
+    public SocketServer() {
+        try {
+            acceptor = new NioSocketAcceptor();
+            acceptor.getFilterChain().addLast("logger", new LoggingFilter());
+            acceptor.getFilterChain().addLast("codec", new ProtocolCodecFilter(new ByteArrayCodecFactory()));// 设置自定义编解码器工厂（在工厂类中设置自定义编解码器）
+            acceptor.setHandler(this);
+            acceptor.bind(new InetSocketAddress(PORT));
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+    
+    public void destroy() {
+        if (acceptor != null) {
+            acceptor.unbind();
+            acceptor.dispose();
+            acceptor = null;
+        }
+    }
+    
+    @Override
+    public void sessionOpened(IoSession session) {
+        // 有新的客户端连接
+    }
+    
+    @Override
+    public void sessionClosed(IoSession session) {
+        // 客户端断开连接
+    }
+    
+    @Override
+    public void messageReceived(IoSession session, Object message) {
+        // 接收到客户端发来的数据（已经过编码器转换）
+        byte[] data = (byte[]) message;
+    }
+    
+    @Override
+    public void exceptionCaught(Iosession session, Throwable cause) {
+        cause.printStackTrace();
+        // 与客户端的连接发生异常，主动断开连接。
+        session.closeNow();
+    }
+}
+```
+
+
+
+### Socket 客户端
+
+* 创建连接器，设置连接属性（可自定义编解码器工厂）
+* 建立连接（支持多路连接，需要自行管理每个连接的IoSession 对象）
+* 同步发送数据
+* 同步/异步接收数据
+* 断开连接（当前连接器可再次发起连接，且不限连接地址）
+* 释放连接器资源
 
 
 
@@ -187,7 +243,7 @@ public class SocketClient {
         connector = new NioSocketConnector();
         connector.setConnectTimeoutMillis(CONNECT_TIMEOUT_MILLIS)；// 设置连接超时时间
         connector.getFilterChain().addLast("logger", new LoggingFilter());// 添加日志过滤器
-        connector.getFilterChain().addLast("codec", new ByteArrayCodecFactory());// 设置自定义编解码器工厂（在工厂类中设置自定义编解码器）
+        connector.getFilterChain().addLast("codec", new ProtocolCodecFilter(new ByteArrayCodecFactory()));// 设置自定义编解码器工厂（在工厂类中设置自定义编解码器）
         connector.getSessionConfig().setUseReadOperation();// 设置同步接收数据
     }
     
