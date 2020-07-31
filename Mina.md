@@ -31,6 +31,7 @@ Mina 服务器体系结构：
 Session：
 
 * Session 关闭后会被移除，所以IoSession.closed() 返回的结果不可靠。
+* 可以通过Session.getConfig() 获取IoSessionConfig 对象，对Session 进行配置。
 
 
 
@@ -40,6 +41,48 @@ Session：
 * IoAcceptor 为IoService 的服务端实现类，IoConnector 为IoService 的客户端实现类。
 
 ![IoService 思维导图](https://mina.apache.org/assets/img/mina/IoService_mindmap.png)
+
+
+
+## IoHandler
+
+* sessionCreated()，在I/O 处理器线程中调用，不要在其中进行耗时操作。
+  * 对于TCP，表示连接接受。
+  * 对于UDP，在收到UDP 数据时生成。
+* sessionOpened()，默认在I/O 处理器线程中调用。如果配置了线程模型，则在I/O 处理器线程以外的线程中调用。
+* sessionClosed()，会话已关闭，可以在其中清理资源。
+* sessionIdle()，会话空闲，UDP 传输不会调用此函数。
+* exceptionCaught()，在用户代码或Mina 引发异常时调用。如果是IOException，则关闭连接。
+* messageReceived()，收到远端消息。
+* messageSent()，消息发送后调用。
+
+
+
+## IoBuffer
+
+* 提供getString()/putString()、getAsciiInt()/putAsciiInt() 等。
+* 具有可扩展的缓冲区，可以写入变长数据（该特性将在Mina 3 中发生变化）。
+* 不指定类型时，默认使用堆缓冲区，性能更好。
+* Mina 会在IoBuffer 被写出后，释放缓冲区，无需手动操作。
+
+```java
+int length = ...;
+IoBuffer buffer = IoBuffer.allocate(length);
+buffer.setAutoExpand(true);
+buffer.put(指定长度字节数据);
+buffer.put(更多数据);
+```
+
+
+
+## ProtocolCodecFilter
+
+* 将协议逻辑与业务逻辑分开处理
+* 将字节流转换为消息对象
+  * 使用固定长度的消息
+  * 使用固定长度的包头来指示包体的长度
+  * 使用定界符（文本消息末尾的换行符）
+* Mina 要求对于每个新会话都提供编/解码器，由于编/解码器一般不存储任何对话状态，因此可以让所有会话共享编/解码器实例（单例）。
 
 
 
@@ -285,6 +328,9 @@ public class SocketClient {
         try {
             ConnectFuture future = connector.connect(new InetSocketAddress(ip, port));// 向指定IP、端口的远程主机发起连接请求
             future.awaitUninterruptibly();// 同步等待连接建立，连接超时将会在获取会话对象时抛出异常。
+            if (!future.isConnected()) {
+                return false;
+            }
             ioSession = future.getSession();// 连接建立后返回会话对象IoSession，通过IoSession 跟服务端进行数据交互。
         } catch (Exception e) {
             e.printStackTrace();
@@ -403,6 +449,9 @@ public class SocketClient extends IoHandlerAdapter {
         try {
             ConnectFuture future = connector.connect(new InetSocketAddress(ip, port));// 向指定IP、端口的远程主机发起连接请求
             future.awaitUninterruptibly();// 同步等待连接建立，连接超时将会在获取会话对象时抛出异常。
+            if (!future.isConnected()) {
+                return false;
+            }
             ioSession = future.getSession();// 连接建立后返回会话对象IoSession，通过IoSession 跟服务端进行数据交互。
         } catch (Exception e) {
             e.printStackTrace();
