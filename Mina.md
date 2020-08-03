@@ -18,6 +18,17 @@ Mina 可以轻松开发服务器。
 
 
 
+Mina 的底层依赖的主要为Java NIO 库，上层提供的是基于事件的异步接口。
+
+异步发送数据：
+
+* 发送操作首先会逆向穿过IoFilterChain，到达IoService。
+* IoService 将本次调用封装成一个WriteRequest，放入Session 的WriteRequestQueue 中。
+* 最后由IoProcessor 线程统一调度，flush 发送出去。
+* 发送操作不会引起上层调用线程的阻塞。
+
+
+
 Mina 服务器体系结构：
 
 * 服务器在端口上侦听传入的请求，对其进行处理并发送答复。它还会为每个客户端创建并处理一个会话（只要我们有基于TCP或UDP的协议）。
@@ -28,10 +39,12 @@ Mina 服务器体系结构：
 
 
 
-Session：
+服务端流程：
 
-* Session 关闭后会被移除，所以IoSession.closed() 返回的结果不可靠。
-* 可以通过Session.getConfig() 获取IoSessionConfig 对象，对Session 进行配置。
+* 通过SocketAcceptor 同客户端建立连接。
+* 连接建立后将I/O 交给I/O Processor 线程（I/O Processor 是多线程）。
+* 通过IoProcessor 读取的数据经过IoFilterChain 中所有配置的IoFilter，进行消息过滤、格式转换等操作。IoFilter 将数据交给IoHandler 进行业务处理，完成整个读取过程。
+* 通过IoSession 写出数据，交给IoHandler 进行业务处理。处理完成后交给IoFilterChain，进行消息过滤、格式转换等操作。最后通过IoProcessor 将数据写出到Socket 通道。
 
 
 
@@ -39,13 +52,29 @@ Session：
 
 * IoService 提供基本的I/O 服务，处理与应用程序以及与远端的所有交互，发送和接收消息，管理会话，连接等。
 * IoAcceptor 为IoService 的服务端实现类，IoConnector 为IoService 的客户端实现类。
+* IoService 的意义在于隐藏底层I/O 的细节，对上提供统一的基于事件的异步I/O 接口。每当有数据到达时，IoService 会先调用底层I/O 接口读取数据，封装成IoBuffer，并以事件的形式通知上层代码，从而将Java NIO 的同步I/O 接口转换成异步I/O。
 
 ![IoService 思维导图](https://mina.apache.org/assets/img/mina/IoService_mindmap.png)
 
 
 
+## IoProcessor
+
+* 在另一个线程上，负责检查是否有数据在通道上读写。
+* 负责调用注册在IoService 上的过滤器，并在过滤器链之后调用IoHandler。
+
+
+
+## IoFilter
+
+* 定义一组拦截器（过滤器），实现包括日志输出、黑名单过滤、数据编/解码等功能。
+
+
+
 ## IoHandler
 
+* 负责编写业务逻辑，收发数据。
+* 每个IoService 都需要指定一个IoHandler。
 * sessionCreated()，在I/O 处理器线程中调用，不要在其中进行耗时操作。
   * 对于TCP，表示连接接受。
   * 对于UDP，在收到UDP 数据时生成。
@@ -55,6 +84,15 @@ Session：
 * exceptionCaught()，在用户代码或Mina 引发异常时调用。如果是IOException，则关闭连接。
 * messageReceived()，收到远端消息。
 * messageSent()，消息发送后调用。
+
+
+
+## IoSession
+
+* 对底层连接的封装，一个IoSession 对应一个底层的I/O 连接（在Mina 中UDP 也被抽象成了连接）。
+* 可以通过Session.getConfig() 获取IoSessionConfig 对象，对Session 进行配置。
+* 通过IoSession，可以获取当前连接相关的上下文信息，并向远端发送数据。
+* Session 关闭后会被移除，所以IoSession.closed() 返回的结果不可靠。
 
 
 
@@ -551,3 +589,34 @@ public class ByteArrayDecoder extends CumulativeProtocolDecoder {
 
 
 
+## 日志过滤器
+
+
+
+## 状态机
+
+### 添加依赖
+
+pom.xml
+
+```xml
+<project>
+    <dependencies>
+        <!--Mina 状态机-->
+        <!-- https://mvnrepository.com/artifact/org.apache.mina/mina-statemachine -->
+        <dependency>
+            <groupId>org.apache.mina</groupId>
+            <artifactId>mina-statemachine</artifactId>
+            <version>2.1.3</version>
+        </dependency>
+    </dependencies>
+</project>
+```
+
+todo
+
+
+
+## 在Spring 中集成Mina
+
+todo
