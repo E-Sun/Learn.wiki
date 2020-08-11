@@ -1,20 +1,27 @@
-# Spring StateMachine
+# Spring StateMachine(SSM)
 
 ## 概念
 
-finite-state machine 有限状态机（缩写：FSM，简称：状态机）
-
+* finite-state machine 有限状态机（缩写：FSM，简称：状态机）
 * 是表示有限个状态及状态之间的转移和动作等行为的一种数学模型。
+
+
+
+## 应用场景
+
 * 适用于以流程性、状态变化为主轴的项目。
+* 应用逻辑中有大量判断需要转换状态。
 
 
 
 ## 要素
 
+现态、条件、动作、次态
+
 * State：状态
-* Action & Transitions：状态变更及动作
+* Action & Transitions：状态变更及动作，动作不是必须的。
 * Guard：检测器，检测是否满足状态切换的条件
-* Event：事件
+* Event：事件，发送到状态机并驱动状态更改。
 
 
 
@@ -79,10 +86,12 @@ public enum CustomEvents {
 
 ### 设置状态机建造器，配置过渡
 
+* 应用于企业级项目，不再通过`@EnableStateMachine`和`@EnableStateMachineFactory`注解来配置状态机。
 * 状态机建造器的Configuration、States、Transitions 暂时无法连缀配置。
-* 设置BeanFactory，使Spring 可以管理状态机的配置，用于关联action。
+* beanFactory()，设置BeanFactory，使Spring 可以管理状态机的配置，用于关联action。
 * 设置machineId，与`@WithStateMachine`注解的对应id 的类进行绑定，匹配指定状态过渡动作。
-* withChoice() 不会执行过渡动作，可在first() 中的guard 可设置判断完成后的业务逻辑action（可设置多个），以及在last() 中设置action。
+* monitor()，设置监听，获取过渡和动作的耗时。需要注意Transition 的source 可能为空（初始化）。
+* withChoice()，不会执行过渡动作，可在first() 中的guard 可设置判断完成后的业务逻辑action（可设置多个），以及在last() 中设置action。
 
 CustomStateMachineBuilder.java
 
@@ -96,7 +105,17 @@ public class CustomStateMachineBuilder {
         builder.configureConfiguration()
             .withConfiguration()
             .beanFactory(beanFactory)
-            .machineId(id);
+            .machineId(id)
+            .listener(new StateMachineListenerAdapter<CustomStates, CustomEvents>() {
+                @Override
+                public void stateChanged(State<CustomStates, CustomEvents> from, State<CustomStates, CustomEvents> to) {
+                    // 切换到to.getId() 状态
+                }
+            });
+        // 配置过渡监听
+        builder.configureConfiguration()
+            .withMonitoring()
+            .monitor();
         // 配置状态
         builder.configureStates()
             .withStates()
@@ -120,6 +139,20 @@ public class CustomStateMachineBuilder {
             .last(CustomStates.FALSE_STATE);
         return builder.build();
     }
+    
+    private StateMachineMonitor monitor() {
+        return new StateMachineMonitor<CustomStates, CustomEvents>() {
+            @Override
+            public void transition(StateMachine<CustomStates, CustomEvents> stateMachine, Transition<CustomStates, CustomEvents> transition, long l) {
+                
+            }
+            
+            @Override
+            public void action(StateMachine<CustomStates, CustomEvents> stateMachine, Action<CustomStates, CustomEvents> action, long l) {
+                
+            }
+        };
+    } 
 }
 ```
 
@@ -394,6 +427,97 @@ private StateMachine restore(CustomData data) {
 
 
 
+## 指定状态下循环执行动作
+
+TimerStates.java
+
+```java
+public enum TimerStates {
+    STANDBY,
+    TIMING,
+    INVALID
+}
+```
+
+
+
+TimerEvents.java
+
+```java
+public enum TimerEvents {
+    BEGIN,
+    END
+}
+```
+
+
+
+CustomStateMachineBuilder.java
+
+* action()，循环执行的动作，第一次在进入状态时延迟指定时间后运行。
+* timerOnce()，在进入状态时，延迟指定时间后运行一次。
+
+```java
+@Component
+public class CustomStateMachineBuilder {
+    
+    public StateMachine<TimerStates, TimerEvents> build(BeanFactory beanFactory, String id) throws Exception {
+        StateMachineBuilder.Builder<TimerStates, TimerEvents> builder = StateMachineBuilder.builder();
+        // 基本配置
+        builder.configureConfiguration()
+            .withConfiguration()
+            .beanFactory(beanFactory)
+            .machineId(id)
+            .listener(new StateMachineListenerAdapter<TimerStates, TimerEvents>() {
+                @Override
+                public void stateChanged(State<TimerStates, TimerEvents> from, State<TimerStates, CustomEvents> to) {
+                    // 切换到to.getId() 状态
+                }
+            });
+        // 配置状态
+        builder.configureStates()
+            .withStates()
+            .initial(TimerStates.STANDBY)// 初始状态
+            .end(TimerStates.INVALID)// 结束状态
+            .states(EnumSet.allOf(TimerStates.class));// 有限的状态集
+        // 配置状态过渡
+        builder.configureTransitions()
+            .withExternal()// 当前状态过渡由状态机外部触发
+            .source(TimerStates.STANDBY)// 初态
+            .target(TimerStates.TIMING)// 现态
+            .event(TimerEvents.BEGIN)
+            .and()
+            .withInternal()// 停留在当前状态
+            .source(TimerStates.TIMING)
+            .action(timerAction())// 循环执行的动作
+            .timer(1000)// 间隔时间（单位：毫秒）
+            .and()
+            .withExternal()
+            .source(TimerStates.TIMING)
+            .target(TimerStates.INVALID)
+            .event(TimerEvents.END);
+        return builder.build();
+    }
+    
+    public Action<TimerStates, TimerEvents> timerAction() {
+        return new Action<TimerStates, TimerEvents>() {
+            @Override
+            public void execute(StateContext<TimerStates, TimerEvents> stateContext) {
+                // 执行业务逻辑
+            }
+        };
+    }
+}
+```
+
+
+
+使用
+
+按照常规的状态机运行。
+
+
+
 ## 其他
 
-withInternal()、withLocal()
+withLocal()
