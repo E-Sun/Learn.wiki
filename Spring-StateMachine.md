@@ -1,5 +1,9 @@
 # Spring StateMachine(SSM)
 
+官方文档：https://docs.spring.io/spring-statemachine/docs/2.2.0.RELEASE/reference/
+
+
+
 ## 概念
 
 * finite-state machine 有限状态机（缩写：FSM，简称：状态机）
@@ -19,7 +23,7 @@
 现态、条件、动作、次态
 
 * State：状态
-* Action & Transitions：状态变更及动作，动作不是必须的。
+* Transitions & Action：转换及动作，动作不是必须的。
 * Guard：检测器，检测是否满足状态切换的条件
 * Event：事件，发送到状态机并驱动状态更改。
 
@@ -33,6 +37,14 @@
 * 状态一，经过事件一，进入状态二。
 * 状态二，经过事件二，进入选择（选择时也是一种状态）
 * 选择时，达到条件后，进入正确状态；未达到条件时，进入错误状态。
+
+
+
+### 运行逻辑
+
+* 先执行guard() 中的方法，再执行action(Action<S, E> var1) 中的方法。
+* 如果想捕获action() 中发生异常，可以通过实现action(Action<S, E> var1, Action<S, E> var2) 的第二个参数来处理。也可以直接实现action(Actions.errorCallingAction(Action<S, E> var1, Action<S, E> var2))。
+* 最后执行`@WithStateMachine`注解的类对应的转换方法。
 
 
 
@@ -84,14 +96,21 @@ public enum CustomEvents {
 
 
 
-### 设置状态机建造器，配置过渡
+### 添加运行配置
 
-* 应用于企业级项目，不再通过`@EnableStateMachine`和`@EnableStateMachineFactory`注解来配置状态机。
+* 应用于企业级项目时，不再通过`@EnableStateMachine`和`@EnableStateMachineFactory`注解来配置状态机（因为目前动态构造状态机时，将使用同一实例），而是使用Builder 建造器模式构造状态机。
 * 状态机建造器的Configuration、States、Transitions 暂时无法连缀配置。
+* 配置自动启动时，框架将无法监听到状态机启动事件，除非在配置中注册监听器。
 * beanFactory()，设置BeanFactory，使Spring 可以管理状态机的配置，用于关联action。
 * 设置machineId，与`@WithStateMachine`注解的对应id 的类进行绑定，匹配指定状态过渡动作。
 * monitor()，设置监听，获取过渡和动作的耗时。需要注意Transition 的source 可能为空（初始化）。
-* withChoice()，不会执行过渡动作，可在first() 中的guard 可设置判断完成后的业务逻辑action（可设置多个），以及在last() 中设置action。
+* 必须在状态和转换中都进行定义，choice 才能正常触发。withChoice()，不会执行过渡动作，可在first() 中的guard 可设置判断完成后的业务逻辑action（可设置多个），以及在last() 中设置action。
+* 可以在定义状态时，设置进入、退出action，除initial 状态的action只会执行一次外，其他状态反复转换时，每次都会执行action。
+* end 状态只能触发一次。
+* 状态action 与进入、退出action 的运行方式不同，如果在状态action 完成之前就退出状态，就可以取消action 的执行。源码中action 是通过封装在Runnable 中的TaskScheduler 运行的，可以随时通过ScheduledFuture 取消，所以action 中的逻辑需要捕获InterruptedException。
+* stateDoActionPolicy(StateDoActionPolicy.IMMEDIATE_CANCEL)，设置在状态转换时，立即取消上一个状态未完成的action。
+* stateDoActionPolicy(StateDoActionPolicy.TIMEOUT_CANCEL) 配合stateDoActionPolicyTimeout(10, TimeUnit.SECONDS)，设置在状态转换时，限时等待上一个状态的action 完成。如果超过期限还未完成，上一个状态的action 将被取消。
+* 不建议使用`@Bean`注入配置，否则默认情况下这些配置只有1个实例，这将不适用于动态传入业务参数。
 
 CustomStateMachineBuilder.java
 
@@ -111,7 +130,8 @@ public class CustomStateMachineBuilder {
                 public void stateChanged(State<CustomStates, CustomEvents> from, State<CustomStates, CustomEvents> to) {
                     // 切换到to.getId() 状态
                 }
-            });
+            })
+            .stateDoActionPolicy(StateDoActionPolicy.IMMEDIATE_CANCEL);// 设置在状态转换时，立即取消上一个状态未完成的action。
         // 配置过渡监听
         builder.configureConfiguration()
             .withMonitoring()
@@ -120,6 +140,7 @@ public class CustomStateMachineBuilder {
         builder.configureStates()
             .withStates()
             .initial(CustomStates.FIRST_STATE)// 初始状态
+            .chioce(CustomStates.SECOND_STATE)
             .states(EnumSet.allOf(CustomStates.class));// 有限的状态集
         // 配置状态过渡
         builder.configureTransitions()
@@ -180,7 +201,7 @@ public class CustomChoiceGuard implements Guard<CustomStates, CustomEvents> {
 
 
 
-### 设置事件过渡动作
+### 设置状态转换时的操作
 
 * `@WithStateMachine`注解的属性id 对应StateMachine 设置的machineId。
 * 需要在Spring 启动类中添加`@EnableWithStateMachine`注解才能生效。
@@ -517,7 +538,3 @@ public class CustomStateMachineBuilder {
 按照常规的状态机运行。
 
 
-
-## 其他
-
-withLocal()
