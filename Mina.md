@@ -182,7 +182,7 @@ ByteArrayEncoder.java
 public class ByteArrayEncoder extends ProtocolEncoderAdapter {
     
     @Override
-    public void encode(IoSession ioSession, Object o, ProtocolencoderOutput output) {
+    public void encode(IoSession ioSession, Object o, ProtocolEncoderOutput output) {
         if (o == null) {
             return;
         }
@@ -192,7 +192,7 @@ public class ByteArrayEncoder extends ProtocolEncoderAdapter {
             return;
         }
         
-        // 将数据放入IoBuffer，通过ProtocolencoderOutput 发送到指定远程服务器
+        // 将数据放入IoBuffer，通过ProtocolEncoderOutput 发送到指定远程服务器
         IoBuffer buffer = IoBuffer.allocate(data.length);
         buffer.setAutoExpand(true);
         buffer.put(data);
